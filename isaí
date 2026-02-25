@@ -1,0 +1,408 @@
+// firebase-config.js
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { getAuth } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { getFirestore } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+export const firebaseConfig = {
+  apiKey: "TU_API_KEY",
+  authDomain: "TU_DOMINIO",
+  projectId: "TU_PROJECT_ID",
+  storageBucket: "TU_BUCKET",
+  messagingSenderId: "ID",
+  appId: "APP_ID"
+};
+
+export const app = initializeApp(firebaseConfig);
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+juego
+   preguntas
+      niveles
+          nivel1
+          nivel2
+          ...
+          nivel20
+
+usuarios
+   UID
+      nombre
+      nivelDesbloqueado
+      preguntaActual
+{
+  "preguntas": ["", "", "", "", ""],
+  "respuestas": ["", "", "", "", ""]
+}
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /juego/preguntas/niveles/{nivel} {
+
+      allow read: if request.auth != null;
+
+      allow write: if request.auth != null
+                   && request.auth.token.email == "xumesco@gmail.com";
+    }
+
+    match /usuarios/{uid} {
+
+      allow read, write: if request.auth != null
+                         && request.auth.uid == uid;
+    }
+  }
+}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Juego educativo</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="auth">
+  <h2>Iniciar sesión</h2>
+  <input type="email" id="email" placeholder="Correo">
+  <input type="password" id="password" placeholder="Contraseña">
+  <button id="loginBtn">Entrar</button>
+</div>
+
+<div id="bienvenida" class="pantalla oculto">
+  <h1>Bienvenido soy,</h1>
+  <input type="text" id="nombreInput" placeholder="Escribe tu nombre">
+  <button id="todoListo">todo listo</button>
+</div>
+
+<div id="niveles" class="pantalla oculto"></div>
+
+<div id="juego" class="pantalla oculto">
+  <span id="salir">X</span>
+  <h2 id="preguntaTexto"></h2>
+  <input type="text" id="respuestaInput">
+  <button id="responderBtn">Responder</button>
+  <p id="mensaje"></p>
+  <button id="siguienteBtn" class="oculto">siguiente</button>
+</div>
+
+<div id="admin" class="pantalla oculto"></div>
+
+<script type="module" src="script.js"></script>
+</body>
+</html>
+body{
+  font-family: Arial, sans-serif;
+  text-align:center;
+  background:#e6f7ff;
+}
+
+.pantalla{
+  padding:20px;
+}
+
+.oculto{
+  display:none;
+}
+
+input,button{
+  font-size:22px;
+  padding:10px;
+  margin:10px;
+}
+
+#todoListo{
+  background:#3cb371;
+  color:white;
+  border:none;
+  width:200px;
+}
+
+.nivel{
+  padding:15px;
+  margin:8px;
+  background:#ffd966;
+  cursor:pointer;
+}
+
+.bloqueado{
+  background:#ccc;
+}
+
+#salir{
+  position:absolute;
+  top:10px;
+  right:15px;
+  color:red;
+  cursor:pointer;
+  font-weight:bold;
+}
+// script.js
+// Juego educativo tipo Duolingo
+
+import { auth, db } from "./firebase-config.js";
+
+import {
+  signInWithEmailAndPassword,
+  onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+
+import {
+  doc, getDoc, setDoc, updateDoc
+} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+const ADMIN_EMAIL = "xumesco@gmail.com";
+
+const authDiv = document.getElementById("auth");
+const bienvenidaDiv = document.getElementById("bienvenida");
+const nivelesDiv = document.getElementById("niveles");
+const juegoDiv = document.getElementById("juego");
+const adminDiv = document.getElementById("admin");
+
+let usuario = null;
+let datosUsuario = null;
+
+let nivelActual = 1;
+let preguntaActual = 0;
+let preguntasNivel = [];
+let respuestasNivel = [];
+
+/* ---------- LOGIN ---------- */
+
+document.getElementById("loginBtn").onclick = async () => {
+
+  const email = email.value;
+  const password = document.getElementById("password").value;
+
+  await signInWithEmailAndPassword(auth, email, password);
+};
+
+onAuthStateChanged(auth, async (user)=>{
+  if(!user) return;
+
+  usuario = user;
+  authDiv.classList.add("oculto");
+
+  const ref = doc(db,"usuarios",user.uid);
+  const snap = await getDoc(ref);
+
+  if(!snap.exists()){
+    bienvenidaDiv.classList.remove("oculto");
+  }else{
+    datosUsuario = snap.data();
+    mostrarNiveles();
+  }
+
+  if(user.email === ADMIN_EMAIL){
+    cargarPanelAdmin();
+  }
+});
+
+/* ---------- BIENVENIDA ---------- */
+
+document.getElementById("todoListo").onclick = async ()=>{
+
+  const nombre = nombreInput.value.trim();
+
+  if(nombre === "") return;
+
+  await setDoc(doc(db,"usuarios",usuario.uid),{
+    nombre,
+    nivelDesbloqueado:1,
+    preguntaActual:0
+  });
+
+  datosUsuario = {
+    nombre,
+    nivelDesbloqueado:1,
+    preguntaActual:0
+  };
+
+  bienvenidaDiv.classList.add("oculto");
+  mostrarNiveles();
+};
+
+/* ---------- NIVELES ---------- */
+
+function mostrarNiveles(){
+
+  nivelesDiv.innerHTML = "<h2>Selecciona un nivel</h2>";
+  nivelesDiv.classList.remove("oculto");
+
+  for(let i=1;i<=20;i++){
+
+    const d = document.createElement("div");
+    d.textContent = "Nivel " + i;
+    d.className = "nivel";
+
+    if(i > datosUsuario.nivelDesbloqueado){
+      d.classList.add("bloqueado");
+    }else{
+      d.onclick = ()=> iniciarNivel(i);
+    }
+
+    nivelesDiv.appendChild(d);
+  }
+}
+
+/* ---------- INICIAR NIVEL ---------- */
+
+async function iniciarNivel(n){
+
+  nivelActual = n;
+  preguntaActual = 0;
+
+  const ref = doc(db,"juego","preguntas","niveles","nivel"+n);
+  const snap = await getDoc(ref);
+
+  if(!snap.exists()){
+    alert("Nivel vacío");
+    return;
+  }
+
+  preguntasNivel = snap.data().preguntas;
+  respuestasNivel = snap.data().respuestas;
+
+  nivelesDiv.classList.add("oculto");
+  juegoDiv.classList.remove("oculto");
+
+  mostrarPregunta();
+}
+
+/* ---------- MOSTRAR PREGUNTA ---------- */
+
+function mostrarPregunta(){
+
+  mensaje.textContent = "";
+  siguienteBtn.classList.add("oculto");
+  respuestaInput.value = "";
+
+  preguntaTexto.textContent = preguntasNivel[preguntaActual];
+}
+
+/* ---------- RESPONDER ---------- */
+
+document.getElementById("responderBtn").onclick = ()=>{
+
+  const r = respuestaInput.value.trim();
+
+  if(r === respuestasNivel[preguntaActual]){
+
+    mensaje.textContent =
+      "¡Muy bien " + datosUsuario.nombre + "!";
+
+    siguienteBtn.classList.remove("oculto");
+
+  }else{
+    mensaje.textContent = "Incorrecto";
+  }
+};
+
+/* ---------- SIGUIENTE ---------- */
+
+document.getElementById("siguienteBtn").onclick = async ()=>{
+
+  preguntaActual++;
+
+  if(preguntaActual < 5){
+    mostrarPregunta();
+  }else{
+
+    mensaje.textContent = "Nivel completado";
+
+    if(datosUsuario.nivelDesbloqueado === nivelActual){
+      datosUsuario.nivelDesbloqueado++;
+    }
+
+    await updateDoc(doc(db,"usuarios",usuario.uid),{
+      nivelDesbloqueado: datosUsuario.nivelDesbloqueado
+    });
+
+    setTimeout(()=>{
+      juegoDiv.classList.add("oculto");
+      mostrarNiveles();
+    },1500);
+  }
+};
+
+/* ---------- SALIR ---------- */
+
+document.getElementById("salir").onclick = ()=>{
+  juegoDiv.classList.add("oculto");
+  mostrarNiveles();
+};
+
+/* ---------- PANEL ADMIN ---------- */
+
+async function cargarPanelAdmin(){
+
+  adminDiv.classList.remove("oculto");
+  adminDiv.innerHTML = "<h2>Panel administrador</h2>";
+
+  for(let i=1;i<=20;i++){
+
+    const bloque = document.createElement("div");
+
+    bloque.innerHTML = `<h3>Nivel ${i}</h3>`;
+
+    for(let j=0;j<5;j++){
+
+      bloque.innerHTML += `
+      <input id="p_${i}_${j}" placeholder="Pregunta ${j+1}">
+      <input id="r_${i}_${j}" placeholder="Respuesta ${j+1}">
+      <br>`;
+    }
+
+    const b = document.createElement("button");
+    b.textContent = "Guardar Nivel "+i;
+
+    b.onclick = ()=>guardarNivel(i);
+
+    bloque.appendChild(b);
+    adminDiv.appendChild(bloque);
+
+    await cargarNivelAdmin(i);
+  }
+}
+
+async function cargarNivelAdmin(i){
+
+  const ref = doc(db,"juego","preguntas","niveles","nivel"+i);
+  const snap = await getDoc(ref);
+
+  if(!snap.exists()) return;
+
+  const data = snap.data();
+
+  for(let j=0;j<5;j++){
+    document.getElementById(`p_${i}_${j}`).value = data.preguntas[j];
+    document.getElementById(`r_${i}_${j}`).value = data.respuestas[j];
+  }
+}
+
+async function guardarNivel(i){
+
+  // Protección adicional en frontend
+  if(usuario.email !== ADMIN_EMAIL){
+    alert("No autorizado");
+    return;
+  }
+
+  const preguntas = [];
+  const respuestas = [];
+
+  for(let j=0;j<5;j++){
+    preguntas.push(
+      document.getElementById(`p_${i}_${j}`).value
+    );
+    respuestas.push(
+      document.getElementById(`r_${i}_${j}`).value
+    );
+  }
+
+  await setDoc(
+    doc(db,"juego","preguntas","niveles","nivel"+i),
+    { preguntas, respuestas }
+  );
+
+  alert("Nivel guardado");
+}
